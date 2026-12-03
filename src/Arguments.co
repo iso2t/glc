@@ -1,0 +1,160 @@
+using Console : eprintln;
+using Help : help, usage;
+using Native : quoted, category, windowsPaths, writePathError;
+
+pub typedef<struct> Options {
+    pub string source, pub string? keep, pub bool pull, pub bool types;
+}
+
+pub fn<int> usageError(string message) {
+    eprintln(usage());
+    writePathError(#"glc: error: {message}");
+    return 2;
+}
+
+fn<bool> optionLike(string text) {
+    if (text::size < 2 || !text.startsWith("-")) return false;
+    if (text.contains(" ")) {
+        usize? at := text.indexOf("=");
+        string flag = if (at == null) text else text.substring(0, at);
+        return text.startsWith("-h") || text.startsWith("-t") ||
+               (flag::size > 2 && ("--keep".startsWith(flag) || "--types".startsWith(flag) ||
+                                   "--pull".startsWith(flag) || "--help".startsWith(flag)));
+    }
+    // Negative numbers can be positional values.
+    bool dot = false;
+    bool digit = false;
+    for (def i <- 1..text::size) {
+        char c := text.charAt(i);
+        if (c == '.' && !dot && i + 1 < text::size) dot = true;
+        else if (c.isDigit()) digit = true;
+        else return true;
+    }
+    return !digit;
+}
+
+pub fn<Options, int> parseArgs(string[] args) {
+    Options opts = {".", null, false, false};
+    bool positional = false;
+    usize repoEnd = 0;
+    bool afterDash = false;
+    string[] extras = [];
+    usize i = 0;
+    while (i < args::size) {
+        string arg := args[i];
+        i++;
+        if (!afterDash && arg == "--") {
+            if (positional && i != repoEnd + 1) extras.append(arg);
+            afterDash = true;
+            continue;
+        }
+        if (afterDash || !optionLike(arg)) {
+            if (positional) extras.append(arg);
+            else {
+                opts.source = arg;
+                positional = true;
+                repoEnd = i;
+            }
+            continue;
+        }
+        if (!arg.startsWith("--") && (arg.startsWith("-h") || arg.startsWith("-t"))) {
+            bool showHelp = false;
+            for (def j <- 1..arg::size) {
+                char flag := arg.charAt(j);
+                if (flag == 't') opts.types = true;
+                else if (flag == 'h') showHelp = true;
+                else if (flag == '=') {
+                    string option = if (arg.charAt(j - 1) == 'h') "-h/--help" else "-t/--types";
+                    string tail := quoted(arg.substring(j + 1, arg::size));
+                    return opts, usageError(#"argument {option}: ignored explicit argument {tail}");
+                } else { extras.append(#"-{arg.substring(j, arg::size)}"); break; }
+            }
+            if (showHelp) { help(); return opts, -1; }
+            continue;
+        }
+        usize? equals := arg.indexOf("=");
+        string flag = if (equals != null) arg.substring(0, equals) else arg;
+        string? value = if (equals != null) arg.substring(equals + 1, arg::size) else null;
+        if (flag::size <= 2 || !flag.startsWith("--")) { extras.append(arg); continue; }
+        if ("--keep".startsWith(flag)) {
+            if (value == null) {
+                if (i == args::size || optionLike(args[i])) return opts, usageError("argument --keep: expected one argument");
+                value = args[i]; i++;
+            }
+            if (opts.pull) return opts, usageError("argument --keep: not allowed with argument --pull");
+            opts.keep = value;
+        } else {
+            string option = if ("--types".startsWith(flag)) "-t/--types"
+                else if ("--pull".startsWith(flag)) "--pull"
+                else if ("--help".startsWith(flag)) "-h/--help" else "";
+            if (option == "") { extras.append(arg); continue; }
+            if (value != null) return opts, usageError(#"argument {option}: ignored explicit argument {quoted(value)}");
+            if (option == "-h/--help") { help(); return opts, -1; }
+            if (option == "--pull") {
+                if (opts.keep != null) return opts, usageError("argument --pull: not allowed with argument --keep");
+                opts.pull = true;
+            } else opts.types = true;
+        }
+    }
+    if (extras::size > 0) {
+        string names = extras[0];
+        for (def j <- 1..extras::size) names = #"{names} {extras[j]}";
+        return opts, usageError(#"unrecognized arguments: {names}");
+    }
+    return opts, 0;
+}
+
+fn<bool> hostChar(char c) {
+    int family := category(c.toInt()) / 256;
+    return family == 76 || family == 78 || c == '_' || c == '.' || c == '-';
+}
+
+// Remove empty and "." components while preserving ".." until filesystem lookup.
+pub fn<string> localPath(string inputPath) {
+    bool windows := windowsPaths();
+    string s = if (windows) inputPath.replace("\\", "/") else inputPath;
+    string drive = "";
+    if (windows && s::size >= 2 && s.charAt(1) == ':' && s.charAt(0).isLetter()) {
+        drive = s.substring(0, 2);
+        s = s.substring(2, s::size);
+    }
+    string root = if (s.startsWith("//") && !s.startsWith("///")) "//"
+        else if (s.startsWith("/")) "/" else "";
+    string parts = "";
+    usize count = 0;
+    for (string part <- s.split('/')) {
+        if (part != "" && part != ".") {
+            parts = if (count == 0) part else #"{parts}/{part}";
+            count++;
+        }
+    }
+    string path = #"{drive}{root}{parts}";
+    if (path == "") return ".";
+    if (windows && root == "//" && count == 2) path = #"{path}/";
+    return if (windows) path.replace("/", "\\") else path;
+}
+
+pub fn<bool> isRepoUrl(string s) {
+    if (s.startsWith("https://") || s.startsWith("http://") || s.startsWith("ssh://") ||
+        s.startsWith("git://") || s.startsWith("file://")) return true;
+    usize i = 0;
+    while (i < s::size && hostChar(s.charAt(i))) i++;
+    if (i == 0 || i == s::size || s.charAt(i) != '@') return false;
+    i++;
+    if (i < s::size && s.charAt(i) == '[') {
+        i++; usize start := i;
+        while (i < s::size) {
+            char c := s.charAt(i);
+            if (!(hostChar(c) && c != '-') && c != ':' && c != '%') break;
+            i++;
+        }
+        if (i == start || i == s::size || s.charAt(i) != ']') return false;
+        i++;
+    } else {
+        usize start := i;
+        while (i < s::size && hostChar(s.charAt(i))) i++;
+        if (i == start) return false;
+    }
+    return i + 1 < s::size && s.charAt(i) == ':' && s.charAt(i + 1) != ':' &&
+           !s.substring(i + 1, s::size).contains("\n");
+}

@@ -1,0 +1,58 @@
+using Native : openFile, readBlock, fileWord, closeFile, resultText, progress, quoted;
+using Report : Stats;
+
+// UTF-8 replacement cannot introduce a CR or LF. Counting bytes therefore
+// matches text iteration, including malformed input and a split CRLF pair.
+fn<int<64>> countLines(string path) {
+    usize file := openFile(path);
+    if (file == 0) return -1;
+    int<64> lines = 0;
+    bool afterCR = false;
+    bool unterminated = false;
+    while (true) {
+        int size := readBlock(file);
+        if (size <= 0) {
+            closeFile(file);
+            if (size < 0) return -1;
+            if (unterminated) lines++;
+            return lines;
+        }
+        usize i = 0;
+        while (i < (size -> usize)) {
+            unsigned int<64> word = fileWord(i);
+            usize end := i + ((size -> usize) - i).smaller(8);
+            while (i < end) {
+                unsigned int<8> b := word -> unsigned int<8>;
+                if (b == 13 || (b == 10 && !afterCR)) lines++;
+                afterCR = b == 13;
+                unterminated = b != 13 && b != 10;
+                word = word / 256;
+                i++;
+            }
+        }
+    }
+}
+
+pub fn<Stats> scan(string listing, bool showTypes) {
+    Stats stats = {0, 0, [], []};
+    string[] files = [];
+    string previous = "";
+    // ls-files walks the sorted index. An unmerged path has consecutive
+    // entries for its stages and still counts as one working-tree file.
+    for (string name <- listing.split('\0')) {
+        if (name != "" && name != previous) { files.append(name); previous = name; }
+    }
+    int<64> total := files::size -> int<64>;
+    progress("Counting lines", 0, total);
+    for (string name <- files) {
+        int<64> count = countLines(name);
+        if (count < 0) {
+            string reason := resultText();
+            stats.skipped.append(#"Skipping {quoted(name)}: {reason}");
+            count = 0;
+        }
+        stats.record(name, count, showTypes);
+        progress("Counting lines", stats.files, total);
+    }
+    return stats;
+}

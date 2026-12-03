@@ -1,0 +1,105 @@
+using Strings : decodeUtf8, encodeUtf8;
+
+interop<C> {
+    #include "include/glc.h"
+}
+
+fn<usize> resultSize() = interop<C>("glc_size");
+
+fn<unsigned int<64>> resultWord(usize offset) = interop<C>("glc_word");
+
+pub fn<bool> loadArguments() = interop<C>("glc_arguments");
+
+fn<int> runGit(final unsigned int<8>[] args) = interop<C>("glc_git");
+
+fn<bool> checkDirectory(final unsigned int<8>[] path) = interop<C>("glc_is_directory");
+
+pub fn<bool> temporaryCheckout() = interop<C>("glc_temp_checkout");
+
+pub fn<bool> removeCheckout() = interop<C>("glc_remove_checkout");
+
+fn<bool> setRoot(final unsigned int<8>[] path, bool confined) = interop<C>("glc_scan_root");
+
+fn<usize> openNative(final unsigned int<8>[] path) = interop<C>("glc_open");
+
+pub fn<int> readBlock(usize file) = interop<C>("glc_read");
+
+pub fn<unsigned int<64>> fileWord(usize offset) = interop<C>("glc_file_word");
+
+pub fn closeFile(usize file) = interop<C>("glc_close");
+
+fn quoteNative(final unsigned int<8>[] path) = interop<C>("glc_filename_repr");
+
+fn writeNative(final unsigned int<8>[] text) = interop<C>("glc_stdout");
+
+fn writeErrorNative(final unsigned int<8>[] text) = interop<C>("glc_stderr");
+
+fn errorNative(final unsigned int<8>[] text) = interop<C>("glc_path_error");
+
+fn formatPercent(int<64> count, int<64> total) = interop<C>("glc_percent");
+
+pub fn<int> category(int code) = interop<C>("glc_category");
+
+pub fn<usize> terminalColumns() = interop<C>("glc_help_columns");
+
+pub fn startProgress() = interop<C>("glc_progress_start");
+
+fn updateNative(final unsigned int<8>[] label, int<64> done, int<64> total) = interop<C>("glc_progress");
+
+pub fn stopProgress() = interop<C>("glc_progress_stop");
+
+pub fn<bool> windowsPaths() = interop<C> {
+#ifdef _WIN32
+    return true;
+#else
+    return false;
+#endif
+};
+
+// The foreign ABI returns scalars. Transfer the native result eight bytes
+// at a time and decode it once. Filename results preserve native byte names.
+pub fn<string> resultText() {
+    usize size := resultSize();
+    unsigned int<8>[] data = [];
+    data.reserve(size);
+    usize i = 0;
+    while (i < size) {
+        unsigned int<64> word = resultWord(i);
+        usize end := i + (size - i).smaller(8);
+        while (i < end) {
+            data.append(word -> unsigned int<8>);
+            word = word / 256;
+            i++;
+        }
+    }
+    return decodeUtf8(data) ?: "";
+}
+
+pub fn<int> git(string[] arguments) {
+    unsigned int<8>[] bytes = [];
+    for (string argument <- arguments) {
+        for (def value <- encodeUtf8(argument)) bytes.append(value);
+        bytes.append(0);
+    }
+    return runGit(bytes);
+}
+
+pub fn<bool> isDirectory(string path) = checkDirectory(encodeUtf8(path));
+
+pub fn<bool> scanRoot(string path, bool confined) = setRoot(encodeUtf8(path), confined);
+
+pub fn<usize> openFile(string name) = openNative(encodeUtf8(name));
+
+pub fn<string> quoted(string path) { quoteNative(encodeUtf8(path)); return resultText(); }
+
+pub fn writePathLine(string text) = writeNative(encodeUtf8(#"{text}\n"));
+
+pub fn writeErrorLine(string text) = writeErrorNative(encodeUtf8(#"{text}\n"));
+
+pub fn writePathError(string text) = errorNative(encodeUtf8(text));
+
+pub fn<string> percent(int<64> count, int<64> total) { formatPercent(count, total); return resultText(); }
+
+pub fn progress(string label) = updateNative(encodeUtf8(label), 0, -1);
+
+pub fn progress(string label, int<64> done, int<64> total) = updateNative(encodeUtf8(label), done, total);

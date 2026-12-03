@@ -1,95 +1,84 @@
 Git Line Counter (GLC)
 ======================
 
-A small Python tool that counts tracked files and lines in a local Git working
-tree or a repository cloned from a URL. It includes blank lines and local edits
-and reports any tracked files it cannot read.
-
-Requirements
-------------
-
-The wheel and the source launcher run on Python 3.7 or later with Git on
-your ``PATH``. The development commands below use Poetry 2 with Python 3.10
-or later.
-
-Usage
------
-
-From the project root, install GLC and run it to scan the current directory.
-
-::
-
-    poetry install
-    poetry run glc
-
-To see the extension breakdown for another working tree, pass ``--types``
-and its path.
-
-::
-
-    poetry run glc --types /path/to/repo
-
-Pass a Git URL for a one-off count. GLC makes a shallow clone of the default
-branch in a temporary directory and removes it after the scan.
-
-::
-
-    poetry run glc --types https://github.com/pallets/click.git
-
-To keep the checkout, give ``--keep`` a new or empty directory. Later, pass
-that path to count it again. Add ``--pull`` to fast-forward the current branch
-from its configured upstream before counting.
-
-::
-
-    poetry run glc https://github.com/pallets/click.git --keep ./click
-    poetry run glc ./click
-    poetry run glc ./click --pull
-
-If the pull fails, GLC reports the Git error and stops before counting. For
-URL and ``--pull`` scans, symbolic links that resolve outside the scanned
-folder are reported as skipped.
-
-You can also run ``python src/glc.py`` directly from the checkout.
-
-Tests
------
-
-The integration tests run the installed command against temporary Git
-repositories. They use local ``file://`` URLs to exercise cloning and pulling.
-
-::
-
-    poetry run python -m unittest discover -s tests/integration
+GLC is a native Cloth command that counts files tracked by Git and the lines
+in their working-tree contents. Counts include blank lines, local edits, and
+a final line without a newline. Untracked files are ignored.
 
 Build
 -----
 
-Run ``poetry build`` to create a wheel and source distribution in ``dist/``.
-For a standalone executable, install the optional PyInstaller dependency
-and build from the project root.
+From the repository root, build with a C-interop-capable Cloth compiler and
+Shuttle, a matching Clang, and the native C linker for your platform.
 
 ::
 
-    poetry install --with bundle
-    poetry run pyinstaller --onefile --name glc src/glc.py
+    shuttle build
 
-The executable is ``dist/glc.exe`` on Windows or ``dist/glc`` on macOS and
-Linux. Build on the operating system where you plan to run it. The executable
-bundles Python and still needs Git on your ``PATH``.
+Shuttle prints the executable path under ``build/<target-triple>/``.
+On Windows with MinGW, this command links the MinGW support libraries
+statically for a standalone executable.
 
-Flags
+::
+
+    shuttle build --cc .\scripts\static-gcc.cmd
+
+To install GLC, copy the resulting ``glc`` or ``glc.exe`` into a directory on
+your ``PATH``. The built executable needs Git on ``PATH`` at runtime. You can
+also build and run from the source checkout in one command.
+
+::
+
+    shuttle run -- --types .
+
+Usage
 -----
 
-``-t``, ``--types``
-    Show the share of tracked files and counted lines for each file extension.
-    Extensions are grouped case-insensitively.
+Run ``glc`` in a working tree to see its tracked file and line totals.
+Pass a path to scan another working tree. Add ``--types`` (or ``-t``) to see the
+file and line percentages for each extension. Extension matching ignores case.
 
-``--keep DIR``
-    Keep a URL's shallow clone in ``DIR`` after counting.
+::
 
-``--pull``
-    Run ``git pull --ff-only`` before counting a local working tree.
+    glc
+    glc --types /path/to/repo
 
-``-h``, ``--help``
-    Show command-line help and exit.
+Pass a Git URL to count a shallow clone of the default branch. GLC removes
+the temporary checkout after the scan. Use ``--keep DIR`` to keep the checkout
+in a new or empty directory. Use ``--pull`` on a saved checkout to fast-forward
+its current branch before counting.
+
+::
+
+    glc --types https://github.com/iso2t/Cloth.git
+    glc --keep ./cloth-checkout https://github.com/iso2t/Cloth.git
+    glc ./cloth-checkout
+    glc --pull ./cloth-checkout
+
+GLC reports unreadable tracked files on standard error. A failed clone or
+pull exits before producing a count. For URL and ``--pull`` scans, symbolic
+links that resolve outside the checkout are reported as skipped.
+Run ``glc --help`` for the full command synopsis.
+
+Tests
+-----
+
+Build GLC, then run the integration suite from the repository root using
+Bash, Git, and a C compiler. On Windows, use Git Bash with MinGW on ``PATH``.
+
+::
+
+    bash tests/integration.sh
+
+The suite uses the build for the host operating system. If several builds
+are present for that system, pass the executable path as an argument or set
+``GLC_TEST_EXECUTABLE``. Set ``CC`` to select the compiler for the terminal
+test helper.
+
+::
+
+    bash tests/integration.sh ./build/x86_64-unknown-linux-gnu/glc
+
+Tests create local Git repositories, check reports and exit codes, and
+observe live progress in a real terminal. Clone and pull fixtures use local
+``file://`` URLs.

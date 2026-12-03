@@ -1,0 +1,77 @@
+using Console : println;
+using Native : terminalColumns;
+
+fn<usize> textWidth() {
+    usize columns := terminalColumns();
+    return if (columns > 2) columns - 2 else 1;
+}
+
+pub fn<string> usage() {
+    string full := "usage: glc [-h] [-t] [--keep DIR | --pull] [repo]";
+    usize width := textWidth();
+    if (width >= full::size) return full;
+
+    string line = "usage: glc";
+    string output = "";
+    string indent = "           ";
+    if (width < 14) {
+        output = #"{line}\n";
+        indent = "       ";
+        line = "";
+    }
+    string[] options = ["[-h]", "[-t]", "[--keep DIR |", "--pull]"];
+    for (string group <- options) {
+        if (line != "" && line::size + 1 + group::size > width) {
+            output = #"{output}{line}\n";
+            line = "";
+        }
+        line = if (line == "") #"{indent}{group}" else #"{line} {group}";
+    }
+    return #"{output}{line}\n{indent}[repo]";
+}
+
+// All help descriptions are plain ASCII. Break on a space or after an
+// internal hyphen, as in "--ff-only", and indent continuation lines.
+fn<string> wrapped(string text, usize width, string indent) {
+    string out = "";
+    usize start = 0;
+    while (text::size - start > width) {
+        usize cut = start + width;
+        while (cut > start && text.charAt(cut) != ' ') {
+            if (cut >= start + 3 && text.charAt(cut - 1) == '-' && text.charAt(cut - 2).isLetter()) break;
+            cut--;
+        }
+        if (cut == start) cut = start + width;
+        out = #"{out}{text.substring(start, cut)}\n{indent}";
+        start = if (text.charAt(cut) == ' ') cut + 1 else cut;
+    }
+    return #"{out}{text.substring(start, text::size)}";
+}
+
+fn option(string name, string description, usize width) {
+    usize position = if (width >= 35) 15 else if (width <= 24) 4 else width - 20;
+    string spaces := "               ";
+    string indent := spaces.substring(0, position);
+    string prefix = #"  {name}";
+    if (prefix::size + 2 <= position) prefix = #"{prefix}{spaces.substring(0, position - prefix::size)}";
+    else prefix = #"{prefix}\n{indent}";
+    usize content = if (width > position + 11) width - position else 11;
+    println(#"{prefix}{wrapped(description, content, indent)}");
+}
+
+pub fn help() {
+    usize width := textWidth();
+    println(usage());
+    println();
+    usize descriptionWidth = if (width < 11) 11 else width;
+    println(wrapped("Count tracked files and lines in a local folder or Git repository URL.", descriptionWidth, ""));
+    println();
+    println("positional arguments:");
+    option("repo", "local folder (default: current folder) or Git URL to clone temporarily", width);
+    println();
+    println("options:");
+    option("-h, --help", "show this help message and exit", width);
+    option("-t, --types", "show file and line percentages by extension", width);
+    option("--keep DIR", "keep a URL's clone in this new or empty directory", width);
+    option("--pull", "run git pull --ff-only before counting a local working tree", width);
+}

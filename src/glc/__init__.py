@@ -1,1 +1,0 @@
-"""Git Line Counter."""

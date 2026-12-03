@@ -1,0 +1,59 @@
+using Arguments : Options, parseArgs, isRepoUrl, usageError, localPath;
+using Native : loadArguments, resultText, writeErrorLine, isDirectory, temporaryCheckout, removeCheckout,
+               scanRoot, git, progress, startProgress, stopProgress;
+using Report : Stats, printReport;
+using Scan : scan;
+
+fn<string> gitError(int status, string command) {
+    if (status == 0) return "";
+    string message := resultText().trim();
+    if (status < 0) return #"Cannot access repository: {message}";
+    return #"git {command} failed: {message}";
+}
+
+pub fn<int> main() {
+    if (!loadArguments()) { writeErrorLine(#"Cannot read arguments: {resultText()}"); return 1; }
+    string[] args = resultText().split('\0');
+    if (args::size > 0) args.removeAt(args::size - 1);
+    Options opts, int parsed := parseArgs(args);
+    if (parsed != 0) return if (parsed < 0) 0 else parsed;
+
+    bool remote := isRepoUrl(opts.source);
+    if (remote && opts.pull)
+        return usageError("--pull requires a local checkout. Use glc --pull DIR on a saved clone.");
+    if (!remote && opts.keep != null) return usageError("--keep requires a Git URL to clone");
+    string repo = if (remote) "." else localPath(opts.source);
+    if (!remote && !isDirectory(repo)) return usageError(#"folder does not exist or is not a directory: {repo}");
+
+    progress(if (remote) "Cloning repository" else "Listing tracked files");
+    startProgress();
+    bool temporary = false;
+    string error = "";
+    Stats stats = {0, 0, [], []};
+    if (remote) {
+        if (opts.keep != null) repo = localPath(opts.keep ?: ".");
+        else if (temporaryCheckout()) { temporary = true; repo = resultText(); }
+        else error = #"Cannot access repository: {resultText()}";
+        if (error == "") error = gitError(git(["clone", "--depth", "1", "--", opts.source, repo]), "clone");
+    } else if (opts.pull) {
+        progress("Pulling latest changes");
+        error = gitError(git(["-C", repo, "pull", "--ff-only"]), "pull");
+    }
+    if (error == "") {
+        progress("Listing tracked files");
+        error = gitError(git(["-C", repo, "ls-files", "-z"]), "ls-files");
+        if (error == "") {
+            string listing := resultText();
+            if (scanRoot(repo, remote || opts.pull)) stats = scan(listing, opts.types);
+            else error = #"Cannot access repository: {resultText()}";
+        }
+    }
+    if (temporary) {
+        if (error == "") progress("Removing temporary checkout");
+        if (!removeCheckout()) error = #"Cannot access repository: {resultText()}";
+    }
+    stopProgress();
+    if (error != "") { writeErrorLine(error); return 1; }
+    printReport(stats);
+    return 0;
+}
