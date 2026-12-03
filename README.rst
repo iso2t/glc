@@ -1,84 +1,133 @@
 Git Line Counter (GLC)
 ======================
 
-GLC is a native Cloth command that counts files tracked by Git and the lines
-in their working-tree contents. Counts include blank lines, local edits, and
-a final line without a newline. Untracked files are ignored.
+GLC is a native command-line tool written in Cloth. It counts Git-tracked files
+and the lines in their current working-tree contents, including local edits,
+blank lines, and a final line without a newline.
 
-Build
------
+Quick start
+-----------
 
-From the repository root, build with a C-interop-capable Cloth compiler and
-Shuttle, a matching Clang, and the native C linker for your platform.
+From the GLC source checkout, run this command to count the current directory
+and group the results by file extension. Shuttle builds GLC and passes
+everything after ``--`` to it.
 
-::
-
-    shuttle build
-
-Shuttle prints the executable path under ``build/<target-triple>/``.
-On Windows with MinGW, this command links the MinGW support libraries
-statically for a standalone executable.
-
-::
-
-    shuttle build --cc .\scripts\static-gcc.cmd
-
-To install GLC, copy the resulting ``glc`` or ``glc.exe`` into a directory on
-your ``PATH``. The built executable needs Git on ``PATH`` at runtime. You can
-also build and run from the source checkout in one command.
-
-::
+.. code-block:: sh
 
     shuttle run -- --types .
 
-Usage
------
+Commands
+--------
 
-Run ``glc`` in a working tree to see its tracked file and line totals.
-Pass a path to scan another working tree. Add ``--types`` (or ``-t``) to see the
-file and line percentages for each extension. Extension matching ignores case.
+These examples use the installed ``glc`` executable. For installation
+instructions, see `Build and install`_.
+
++-------------------------------------------+--------------------------------------------------------------------+
+| Task                                      | Command                                                            |
++===========================================+====================================================================+
+| Count tracked files and lines under the   | ``glc``                                                            |
+| current directory                         |                                                                    |
++-------------------------------------------+--------------------------------------------------------------------+
+| Count another local checkout              | ``glc "../my project"``                                            |
++-------------------------------------------+--------------------------------------------------------------------+
+| Show file and line totals by extension    | ``glc --types .``                                                  |
++-------------------------------------------+--------------------------------------------------------------------+
+| Count a remote repository using a         | ``glc --types https://github.com/iso2t/Cloth.git``                 |
+| temporary shallow clone                   |                                                                    |
++-------------------------------------------+--------------------------------------------------------------------+
+| Keep the clone for later scans            | ``glc --keep ./cloth-checkout https://github.com/iso2t/Cloth.git`` |
++-------------------------------------------+--------------------------------------------------------------------+
+| Fast-forward the saved checkout and count | ``glc --pull ./cloth-checkout``                                    |
+| it again                                  |                                                                    |
++-------------------------------------------+--------------------------------------------------------------------+
+| Show help                                 | ``glc --help``                                                     |
++-------------------------------------------+--------------------------------------------------------------------+
+
+Arguments and options
+---------------------
 
 ::
 
-    glc
-    glc --types /path/to/repo
+    glc [-h] [-t] [--keep DIR | --pull] [repo]
 
-Pass a Git URL to count a shallow clone of the default branch. GLC removes
-the temporary checkout after the scan. Use ``--keep DIR`` to keep the checkout
-in a new or empty directory. Use ``--pull`` on a saved checkout to fast-forward
-its current branch before counting.
++------------------------+-----------------------------------------------------------------+
+| Argument or option     | How it works                                                    |
++========================+=================================================================+
+| ``repo``               | A local directory or Git URL. Defaults to ``.``. For a URL, GLC |
+|                        | shallow-clones the default branch and removes the temporary     |
+|                        | checkout after the scan.                                        |
++------------------------+-----------------------------------------------------------------+
+| ``-t``, ``--types``    | Group files by extension, ignoring case. Show each group’s file |
+|                        | count, line count, and percentage of each total.                |
++------------------------+-----------------------------------------------------------------+
+| ``--keep DIR``         | With a Git URL, keep the clone in ``DIR``. The directory must   |
+|                        | be new or empty.                                                |
++------------------------+-----------------------------------------------------------------+
+| ``--pull``             | With a local checkout, run ``git pull --ff-only`` from its      |
+|                        | configured upstream before counting.                            |
++------------------------+-----------------------------------------------------------------+
+| ``-h``, ``--help``     | Print command-line help and exit.                               |
++------------------------+-----------------------------------------------------------------+
+
+Use ``--keep`` and ``--pull`` on separate runs. A failed clone or pull stops the
+scan. During URL and ``--pull`` scans, GLC skips symbolic links that resolve
+outside the checkout.
+
+Example output
+--------------
+
+In this ``glc --types`` report, two of the three tracked files are Cloth
+sources. They account for 60% of the lines.
 
 ::
 
-    glc --types https://github.com/iso2t/Cloth.git
-    glc --keep ./cloth-checkout https://github.com/iso2t/Cloth.git
-    glc ./cloth-checkout
-    glc --pull ./cloth-checkout
+    Total tracked files: 3
+    Total lines: 10
 
-GLC reports unreadable tracked files on standard error. A failed clone or
-pull exits before producing a count. For URL and ``--pull`` scans, symbolic
-links that resolve outside the checkout are reported as skipped.
-Run ``glc --help`` for the full command synopsis.
+    Extension           Files   File %      Lines   Line %
+    .co                     2    66.7%          6    60.0%
+    .c                      1    33.3%          4    40.0%
+
+When GLC cannot read a tracked file, it includes that file in the file total,
+counts zero lines for it, and reports its path on standard error.
+
+Build and install
+-----------------
+
+Build from the repository root with a C-interop-capable Cloth compiler and
+Shuttle, a matching Clang, and the C linker for your platform.
+
+.. code-block:: sh
+
+    shuttle build
+
+On Windows with MinGW, use this command to link the MinGW support libraries
+statically for a standalone executable.
+
+.. code-block:: powershell
+
+    shuttle build --cc .\scripts\static-gcc.cmd
+
+Shuttle prints the executable path under ``build/<target-triple>/``. Copy
+``glc`` or ``glc.exe`` to a directory on your ``PATH``. GLC needs Git on
+``PATH`` at runtime.
 
 Tests
 -----
 
-Build GLC, then run the integration suite from the repository root using
+After building GLC, run the integration suite from the repository root with
 Bash, Git, and a C compiler. On Windows, use Git Bash with MinGW on ``PATH``.
 
-::
+.. code-block:: bash
 
     bash tests/integration.sh
 
-The suite uses the build for the host operating system. If several builds
-are present for that system, pass the executable path as an argument or set
-``GLC_TEST_EXECUTABLE``. Set ``CC`` to select the compiler for the terminal
+The suite runs GLC against temporary Git repositories, exercises clones and
+pulls over local ``file://`` URLs, and checks progress in a real terminal. To
+test a particular build, pass its executable path or set
+``GLC_TEST_EXECUTABLE``. Set ``CC`` to select the C compiler for the terminal
 test helper.
 
-::
+.. code-block:: bash
 
     bash tests/integration.sh ./build/x86_64-unknown-linux-gnu/glc
-
-Tests create local Git repositories, check reports and exit codes, and
-observe live progress in a real terminal. Clone and pull fixtures use local
-``file://`` URLs.
